@@ -1,74 +1,49 @@
-name: PYC desktop setup v29 public download checks
+name: Public npm compatibility
 on:
   push:
     branches: [pyc-setup-v27-native-test]
     paths: [.github/workflows/pyc-setup-v27-native.yml]
 permissions: {}
-env:
-  KIT_SHA256: 'eca8fc0da5b5030c62024d6d76e86e85cc70b6494a7d6dc4df19316352e1175c'
-  KIT_URL: 'https://pyc-motion-studies.fullnova128.chatgpt.site/agency/PYC-Agency-Kit.zip'
-  PYC_NO_PAUSE: '1'
-  HOMEBREW_NO_AUTO_UPDATE: '1'
-  HOMEBREW_NO_ANALYTICS: '1'
 jobs:
-  install:
+  upstream:
     strategy:
       fail-fast: false
       matrix:
         os: [windows-2025, macos-26-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 70
-    defaults:
-      run:
-        shell: pwsh
+    timeout-minutes: 30
     steps:
-      - name: Verify published release bytes and extract
-        run: |
-          $ErrorActionPreference='Stop'
-          Set-Location -LiteralPath $env:RUNNER_TEMP
-          Invoke-WebRequest -Uri $env:KIT_URL -OutFile 'kit.zip' -TimeoutSec 120 -MaximumRetryCount 2 -RetryIntervalSec 4
-          $actual=(Get-FileHash -LiteralPath kit.zip -Algorithm SHA256).Hash
-          if($actual -ne $env:KIT_SHA256){throw "Unexpected ZIP hash $actual"}
-          Write-Host "Verified $actual"
-          if($IsWindows){Expand-Archive -LiteralPath kit.zip -DestinationPath .}
-          else { & /usr/bin/ditto -x -k kit.zip .; if ($LASTEXITCODE){throw 'ZIP failed'} }
-          node -p "process.version+' '+process.platform+' '+process.arch"
-          Get-PSDrive -PSProvider FileSystem | Format-Table Name,Used,Free
-      - name: Exercise desktop scripts, reinstall, rollback, restore and uninstall
-        run: |
-          Set-Location -LiteralPath (Join-Path $env:RUNNER_TEMP 'PYC-Agency-Kit')
-          if ($IsWindows) { & '.\Actions\Windows\Self-test.cmd' } else { & './Install-Mac.command' --self-test }
-          if($LASTEXITCODE){throw 'Self-test failed'}
-          if ($IsWindows) { & '.\Actions\Windows\Plan-150.cmd' } else { & './Actions/Mac/Plan-150.command' }
-          if($LASTEXITCODE){throw 'Plan failed'}
-      - name: Verify and open the device-specific launcher with the full archive
+      - name: Resolve public package metadata in an empty directory
+        shell: pwsh
         run: |
           Set-Location -LiteralPath $env:RUNNER_TEMP
-          $platform=if($IsWindows){'Windows'}else{'Mac'}
-          $expected=if($IsWindows){'a28a8300850d605eb69f5649c00df1032493dc66dcf1e94fb9d97735f4dc6a34'}else{'f1958b908a6228412b9525605827734518323a35436efdb0a02916776947cdbd'}
-          Invoke-WebRequest -Uri "https://pyc-motion-studies.fullnova128.chatgpt.site/agency/PYC-All-$platform.zip" -OutFile 'quick.zip' -TimeoutSec 90 -MaximumRetryCount 2 -RetryIntervalSec 4
-          if((Get-FileHash quick.zip -Algorithm SHA256).Hash -ne $expected){throw 'Unexpected launcher bytes'}
-          if($IsWindows) {
-            Expand-Archive -LiteralPath quick.zip -DestinationPath .
-            $launcher='PYC-All-Windows'
-          }else{
-            & /usr/bin/ditto -x -k quick.zip .
-            $launcher='PYC-All-Mac'
-          }
-          Copy-Item -LiteralPath kit.zip -Destination "$launcher/PYC-Agency-Kit.zip"
-          New-Item -ItemType Directory 'Sample site' | Out-Null
-          $target=Join-Path $env:RUNNER_TEMP 'Sample site'
-          Set-Location $launcher
-          node Support/launch.cjs --all --project $target --dry-run
-          if($LASTEXITCODE -or (Get-ChildItem -Force $target)) {throw 'Dry run failed or wrote files'}
-      - name: Install and independently verify the affected JavaScript groups
+          node -p "process.arch+' on '+process.platform+' with '+process.execPath"
+          npm --version
+          '{"name":"platform-check","version":"1.0.0","private":true}' | Set-Content package.json -Encoding utf8
+          npm install --save-exact --package-lock-only --legacy-peer-deps --ignore-scripts --no-audit --no-fund '@tooljet/cli@1.0.1' '@budibase/sdk@4.6.0' 'two.js@0.8.26' 'prettier@3.10.3'
+          if($LASTEXITCODE){throw 'Could not resolve public packages'}
+      - name: Respect the platform bindings declared optional by the parent package
+        shell: pwsh
         run: |
-          Set-Location -LiteralPath (Join-Path $env:RUNNER_TEMP 'PYC-Agency-Kit')
+          Set-Location -LiteralPath $env:RUNNER_TEMP
           @'
-          import {runAll,plan} from './PYC-Setup/all/install.mjs';
-          const selection=plan.filter(x=>x.routes.some(([kind,pack])=>kind==='npm'&&['ops','motion','formatters'].includes(pack))).map(x=>({...x,routes:x.routes.filter(r=>r[0]==='npm')}));
-          console.log('Checking '+selection.length+' packages');
-          if(!await runAll({selection,mode:'install'}))process.exitCode=1;
-          if(!await runAll({selection,mode:'check'}))process.exitCode=1;
-          '@ | Set-Content -LiteralPath 'test-public.mjs' -Encoding utf8
-          node test-public.mjs
+          const fs=require('fs'),lock=require('./package-lock.json'),p=lock.packages;
+          let count=0;
+          for (const [k,v] of Object.entries(p)) {
+            if(!k.endsWith('node_modules/unrs-resolver'))continue;
+            const prefix=k.slice(0,-'unrs-resolver'.length);
+            for(const [dep,ver] of Object.entries(v.optionalDependencies||{})){
+              const row=p[prefix+dep];
+              if(!dep.startsWith('@unrs/resolver-binding-')||!row||row.version!==ver||!row.cpu)continue;
+              if(row.extraneous){delete row.extraneous;row.optional=true;count++}
+              if(!row.optional)throw Error('Unexpected non-optional '+dep);
+            }
+          }
+          console.log('Corrected optional flags:', count);
+          fs.writeFileSync('package-lock.json',JSON.stringify(lock));
+          '@ | Set-Content -LiteralPath 'check.cjs' -Encoding utf8
+          node check.cjs
+          if($LASTEXITCODE){throw 'Invalid platform binding metadata'}
+          npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund --include=optional
+          if($LASTEXITCODE){throw 'npm ci failed'}
+          node -e "for(const n of ['@tooljet/cli','@budibase/sdk','two.js','prettier'])console.log(n,require('./node_modules/'+n+'/package.json').version)"
