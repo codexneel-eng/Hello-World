@@ -9,7 +9,7 @@ on:
 permissions: {}
 env:
   KIT_SHA256: '3fd9011733554f00a0c9923cb6009c224875621b8ceaf0b45aa47764078474c3'
-  KIT_URL: 'https://pyc-motion-studies.fullnova128.chatgpt.site/agency/PYC-Agency-Kit.zip'
+  KIT_URL: 'https://api.github.com/repos/codexneel-eng/Hello-World/git/blobs/f393dd217ee0f320c30d6ce247c6ea1dab1f16e3'
   PYC_NO_PAUSE: '1'
 jobs:
   desktop:
@@ -26,7 +26,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           if ($env:KIT_SHA256 -notmatch '^[a-f0-9]{64}$') { throw 'A pinned SHA-256 is required.' }
           $zip = Join-Path $env:RUNNER_TEMP 'PYC.zip'
-          Invoke-WebRequest -Uri $env:KIT_URL -OutFile $zip -MaximumRedirection 0 -TimeoutSec 120
+          # The site blocks requests from hosted runners. Use the byte-identical test fixture.
+          Invoke-WebRequest -Uri $env:KIT_URL -Headers @{ Accept='application/vnd.github.raw+json' } -OutFile $zip -TimeoutSec 120 -MaximumRetryCount 1 -RetryIntervalSec 3
           $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
           if ($actual -ne $env:KIT_SHA256) { throw "Unexpected ZIP hash $actual" }
           Write-Host "Verified $actual"
