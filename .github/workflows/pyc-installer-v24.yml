@@ -39,8 +39,7 @@ jobs:
           Set-Location -LiteralPath $env:RUNNER_TEMP
           $dir = 'Kit & Café અમદાવાદ'
           New-Item -ItemType Directory -Path $dir | Out-Null
-          tar.exe -xf PYC.zip -C $dir
-          if ($LASTEXITCODE) { throw 'Extraction failed.' }
+          Expand-Archive -LiteralPath 'PYC.zip' -DestinationPath $dir -ErrorAction Stop
           Set-Location -LiteralPath "$dir\PYC-Agency-Kit"
           $actions = Get-ChildItem -LiteralPath 'Actions\Windows' -Filter '*.cmd'
           if ($actions.Count -ne 23) { throw 'Windows action files missing.' }
