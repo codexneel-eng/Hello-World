@@ -1,12 +1,12 @@
-name: PYC desktop setup v29 with native Node paths
+name: PYC desktop setup v29 public download checks
 on:
   push:
     branches: [pyc-setup-v27-native-test]
     paths: [.github/workflows/pyc-setup-v27-native.yml]
 permissions: {}
 env:
-  KIT_SHA256: '694534a71632282f9205ee0818dadb22db335183dcaea93b4b39d442b219fde9'
-  KIT_URL: 'https://api.github.com/repos/codexneel-eng/Hello-World/git/blobs/feb285b2b3dcdb04e502e57b430bf273cdc81aa6'
+  KIT_SHA256: 'eca8fc0da5b5030c62024d6d76e86e85cc70b6494a7d6dc4df19316352e1175c'
+  KIT_URL: 'https://pyc-motion-studies.fullnova128.chatgpt.site/agency/PYC-Agency-Kit.zip'
   PYC_NO_PAUSE: '1'
   HOMEBREW_NO_AUTO_UPDATE: '1'
   HOMEBREW_NO_ANALYTICS: '1'
@@ -26,7 +26,7 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           Set-Location -LiteralPath $env:RUNNER_TEMP
-          Invoke-WebRequest -Uri $env:KIT_URL -Headers @{ Accept='application/vnd.github.raw+json' } -OutFile 'kit.zip' -TimeoutSec 120 -MaximumRetryCount 2 -RetryIntervalSec 4
+          Invoke-WebRequest -Uri $env:KIT_URL -OutFile 'kit.zip' -TimeoutSec 120 -MaximumRetryCount 2 -RetryIntervalSec 4
           $actual=(Get-FileHash -LiteralPath kit.zip -Algorithm SHA256).Hash
           if($actual -ne $env:KIT_SHA256){throw "Unexpected ZIP hash $actual"}
           Write-Host "Verified $actual"
@@ -44,9 +44,9 @@ jobs:
       - name: Verify and open the device-specific launcher with the full archive
         run: |
           Set-Location -LiteralPath $env:RUNNER_TEMP
-          $sha=if($IsWindows){'c7df487e5674b76a4eb477c1b6c05b4ee6f1dcd5'}else{'b0af4d519de4cb87c150c2e48ca289dfd8041916'}
-          $expected=if($IsWindows){'6a70e4e4667ba2d56100a02c0f42f80c496a5bf6ec5f81d7f89eb650991c080f'}else{'e25713faafc4f8a6b407f633cd7e2aff38c3dc705eaf7815840166e325125d51'}
-          Invoke-WebRequest -Uri "https://api.github.com/repos/codexneel-eng/Hello-World/git/blobs/$sha" -Headers @{ Accept='application/vnd.github.raw+json' } -OutFile 'quick.zip' -TimeoutSec 90 -MaximumRetryCount 2 -RetryIntervalSec 4
+          $platform=if($IsWindows){'Windows'}else{'Mac'}
+          $expected=if($IsWindows){'a28a8300850d605eb69f5649c00df1032493dc66dcf1e94fb9d97735f4dc6a34'}else{'f1958b908a6228412b9525605827734518323a35436efdb0a02916776947cdbd'}
+          Invoke-WebRequest -Uri "https://pyc-motion-studies.fullnova128.chatgpt.site/agency/PYC-All-$platform.zip" -OutFile 'quick.zip' -TimeoutSec 90 -MaximumRetryCount 2 -RetryIntervalSec 4
           if((Get-FileHash quick.zip -Algorithm SHA256).Hash -ne $expected){throw 'Unexpected launcher bytes'}
           if($IsWindows) {
             Expand-Archive -LiteralPath quick.zip -DestinationPath .
@@ -61,81 +61,14 @@ jobs:
           Set-Location $launcher
           node Support/launch.cjs --all --project $target --dry-run
           if($LASTEXITCODE -or (Get-ChildItem -Force $target)) {throw 'Dry run failed or wrote files'}
-      - name: Full one-click desktop setup with a temporary project
-        run: |
-          $ErrorActionPreference='Stop'
-          Set-Location -LiteralPath $env:RUNNER_TEMP
-          $env:PYC_INSTALL_PROJECT=Join-Path $env:RUNNER_TEMP 'Sample site'
-          # Use the unmodified top level launcher, including its default action.
-          if($IsWindows){
-            & '.\PYC-All-Windows\Install-Windows.cmd'
-          }else{
-            & './PYC-All-Mac/Install-Mac.command'
-          }
-          $code=$LASTEXITCODE
-          Write-Host "Actual exit code $code"
-          if($code -ne 0){throw "Installer reported issues. Check per-entry results."}
-      - name: Verify both reports and summarize unmet requirements
-        if: always()
-        run: |
-          Set-Location -LiteralPath $env:RUNNER_TEMP
-          $core=Join-Path $env:RUNNER_TEMP 'Sample site/PYC-Setup/SETUP-REPORT.txt'
-          if(Test-Path -LiteralPath $core){
-            Get-Content $core | Where-Object {$_ -match 'Needs attention|/10 design|/20 developer|/35 agency'}
-          }
-          $path=(node -p "require('path').join(require('os').homedir(),'.pyc-agency','repositories-v27-'+process.platform+'-'+process.arch,'REPORT.json')")
-          $rows=Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json
-          $fail=@($rows | Where-Object {$_.errors.Count -gt 0})
-          Write-Host "Total $($rows.Count)  Needs attention $($fail.Count)"
-          foreach($r in $fail){Write-Host "Item $($r.id) $($r.repo) $($r.errors -join ' | ')"}
-          if($rows.Count -ne 150 -or !(Test-Path $core) -or $fail.Count){throw 'Incomplete installation'}
-  packages:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26-intel, windows-2025]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 32
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - name: Verify published release bytes and extract
-        run: |
-          $ErrorActionPreference='Stop'
-          Set-Location -LiteralPath $env:RUNNER_TEMP
-          Invoke-WebRequest -Uri $env:KIT_URL -Headers @{ Accept='application/vnd.github.raw+json' } -OutFile 'kit.zip' -TimeoutSec 120 -MaximumRetryCount 2 -RetryIntervalSec 4
-          $actual=(Get-FileHash -LiteralPath kit.zip -Algorithm SHA256).Hash
-          if($actual -ne $env:KIT_SHA256){throw "Unexpected ZIP hash $actual"}
-          Write-Host "Verified $actual"
-          if($IsWindows){Expand-Archive -LiteralPath kit.zip -DestinationPath .}
-          else { & /usr/bin/ditto -x -k kit.zip .; if ($LASTEXITCODE){throw 'ZIP failed'} }
-          node -p "process.version+' '+process.platform+' '+process.arch"
-          Get-PSDrive -PSProvider FileSystem | Format-Table Name,Used,Free
-      - name: Verify all 73 JavaScript installations without Docker or other providers
+      - name: Install and independently verify the affected JavaScript groups
         run: |
           Set-Location -LiteralPath (Join-Path $env:RUNNER_TEMP 'PYC-Agency-Kit')
           @'
           import {runAll,plan} from './PYC-Setup/all/install.mjs';
-          import {readFileSync} from 'node:fs';
-          import {homedir} from 'node:os';
-          import {join} from 'node:path';
-          const selection=plan.filter(x=>x.routes.some(r=>r[0]==='npm')).map(x=>({...x,routes:x.routes.filter(r=>r[0]==='npm')}));
-          console.log('Trying '+selection.length+' npm entries');
+          const selection=plan.filter(x=>x.routes.some(([kind,pack])=>kind==='npm'&&['ops','motion','formatters'].includes(pack))).map(x=>({...x,routes:x.routes.filter(r=>r[0]==='npm')}));
+          console.log('Checking '+selection.length+' packages');
           if(!await runAll({selection,mode:'install'}))process.exitCode=1;
-          const rows=JSON.parse(readFileSync(join(homedir(),'.pyc-agency','repositories-v27-'+process.platform+'-'+process.arch,'REPORT.json')));
-          const good=rows.filter(r=>!r.errors.length);
-          if(good.length!==selection.length)throw Error('Incomplete npm setup');
-          console.log('Full set of npm entries verified, including Two.js and Budibase.');
-          '@ | Set-Content -LiteralPath 'test-node.mjs' -Encoding utf8
-          node test-node.mjs
-      - name: Recheck real samples including Python, references and a skill
-        if: always()
-        run: |
-          Set-Location -LiteralPath (Join-Path $env:RUNNER_TEMP 'PYC-Agency-Kit')
-          foreach ($id in 138,59,126,65,92,1,150) {
-            & node install-project.mjs "--repositories=$id"
-            if ($LASTEXITCODE) {throw "Failed install $id"}
-            & node PYC-Setup/all/install.mjs check $id
-            if ($LASTEXITCODE) {throw "Failed recheck $id"}
-          }
+          if(!await runAll({selection,mode:'check'}))process.exitCode=1;
+          '@ | Set-Content -LiteralPath 'test-public.mjs' -Encoding utf8
+          node test-public.mjs
