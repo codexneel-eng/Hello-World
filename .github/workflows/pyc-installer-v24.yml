@@ -1,0 +1,84 @@
+# Use the pinned copy from https://pyc-motion-studies.fullnova128.chatgpt.site/agency/test-platforms.yml
+# For the ZIP template, set KIT_SHA256 to the reviewed ZIP's 64-digit SHA256 before use.
+name: PYC installer checks
+on:
+  push:
+    branches: [pyc-installer-v24-check]
+    paths: [.github/workflows/pyc-installer-v24.yml]
+  workflow_dispatch:
+permissions: {}
+env:
+  KIT_SHA256: '3fd9011733554f00a0c9923cb6009c224875621b8ceaf0b45aa47764078474c3'
+  KIT_URL: 'https://pyc-motion-studies.fullnova128.chatgpt.site/agency/PYC-Agency-Kit.zip'
+  PYC_NO_PAUSE: '1'
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Verify the public ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:KIT_SHA256 -notmatch '^[a-f0-9]{64}$') { throw 'A pinned SHA-256 is required.' }
+          $zip = Join-Path $env:RUNNER_TEMP 'PYC.zip'
+          Invoke-WebRequest -Uri $env:KIT_URL -OutFile $zip -MaximumRedirection 0 -TimeoutSec 120
+          $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+          if ($actual -ne $env:KIT_SHA256) { throw "Unexpected ZIP hash $actual" }
+          Write-Host "Verified $actual"
+      - name: Exercise Windows CMD and Windows PowerShell
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location -LiteralPath $env:RUNNER_TEMP
+          $dir = 'Kit & Café અમદાવાદ'
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          tar.exe -xf PYC.zip -C $dir
+          if ($LASTEXITCODE) { throw 'Extraction failed.' }
+          Set-Location -LiteralPath "$dir\PYC-Agency-Kit"
+          $actions = Get-ChildItem -LiteralPath 'Actions\Windows' -Filter '*.cmd'
+          if ($actions.Count -ne 23) { throw 'Windows action files missing.' }
+          $original = $env:Path
+          try {
+            # Force the no-Node path, including the official download and cleanup.
+            $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+            $test = & "$env:SystemRoot\System32\cmd.exe" /d /c 'Actions\Windows\Self-test.cmd'
+            $test | Write-Host
+            if ($LASTEXITCODE -ne 0 -or ($test -join ' ') -notmatch 'uninstall passed.*win32') { throw 'Windows self-test failed.' }
+            if (Get-ChildItem -LiteralPath $env:TEMP -Directory | Where-Object Name -Match '^PYC-[0-9a-f]{32}$') { throw 'Temporary Node directory left behind.' }
+          } finally { $env:Path = $original }
+          $plan = & "$env:SystemRoot\System32\cmd.exe" /d /c 'Actions\Windows\Plan-developer.cmd'
+          $plan | Write-Host
+          if ($LASTEXITCODE -ne 0 -or ($plan -join ' ') -notmatch '12 software items and 8 offline collections') { throw 'Windows developer plan failed.' }
+      - name: Exercise Mac launchers and AppleScript
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          /usr/bin/ditto -x -k PYC.zip checked
+          kit="$PWD/checked/PYC-Agency-Kit"
+          "$kit/Install-Mac.command" --self-test | tee self-test.log
+          grep -q 'uninstall passed.*darwin' self-test.log
+          "$kit/Actions/Mac/Plan-developer.command" | tee plan.log
+          grep -q '12 software items and 8 offline collections' plan.log
+          sh "$kit/Checks/mac-smoke.sh" "$PWD/PYC.zip"
+      - name: Check a software install and an offline collection
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location -LiteralPath $env:RUNNER_TEMP
+          $root = if ($IsWindows) { 'Kit & Café અમદાવાદ' } else { 'checked' }
+          Set-Location -LiteralPath "$root/PYC-Agency-Kit"
+          node -p "process.platform + ' ' + process.arch + ' ' + process.version"
+          foreach ($id in 'gitignore','bun') {
+            node install-project.mjs "--developer=$id"
+            if ($LASTEXITCODE) { throw "Cannot install $id" }
+            node PYC-Setup/developer/setup.mjs check $id
+            if ($LASTEXITCODE) { throw "Cannot verify $id" }
+          }
