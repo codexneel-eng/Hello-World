@@ -1,12 +1,12 @@
-name: PYC desktop setup v27
+name: PYC desktop setup v29
 on:
   push:
     branches: [pyc-setup-v27-native-test]
     paths: [.github/workflows/pyc-setup-v27-native.yml]
 permissions: {}
 env:
-  KIT_SHA256: '82299a495079a9b1670e7bb5d13edd20be9fe19c6d0e9c4fb49d2138b22c51fd'
-  KIT_URL: 'https://api.github.com/repos/codexneel-eng/Hello-World/git/blobs/d0b8ed4011316530282afa5d0c7b47a840312e1d'
+  KIT_SHA256: '1f3e0693733cba323e74119a315dfe103b8ebc7a1261b5e1ed9de6076cf51e17'
+  KIT_URL: 'https://api.github.com/repos/codexneel-eng/Hello-World/git/blobs/8ebc8f0c1b60183da71bdc42fd68923d50a1565d'
   PYC_NO_PAUSE: '1'
   HOMEBREW_NO_AUTO_UPDATE: '1'
   HOMEBREW_NO_ANALYTICS: '1'
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025]
+        os: [windows-2025, macos-26-intel, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 70
     defaults:
@@ -41,36 +41,40 @@ jobs:
           if($LASTEXITCODE){throw 'Self-test failed'}
           if ($IsWindows) { & '.\Actions\Windows\Plan-150.cmd' } else { & './Actions/Mac/Plan-150.command' }
           if($LASTEXITCODE){throw 'Plan failed'}
-      - name: Run all project tools and all 150 repository entries
-        if: ${{ !cancelled() }}
+      - name: Verify and open the device-specific launcher with the full archive
+        run: |
+          Set-Location -LiteralPath $env:RUNNER_TEMP
+          $sha=if($IsWindows){'f6ca8cccc15c62e35300e4a749328d8f31b99e67'}else{'4064daa9f41effbbd930f69729226226facc07a9'}
+          $expected=if($IsWindows){'f23ec85f833efb79bbf671f0b1a394aa65b7287f8368ad93625e7108310c36af'}else{'34aba3a848a4f4e8e6b4ef2082ffdf066522fb79a6f05fd1323319045ad3cc9b'}
+          Invoke-WebRequest -Uri "https://api.github.com/repos/codexneel-eng/Hello-World/git/blobs/$sha" -Headers @{ Accept='application/vnd.github.raw+json' } -OutFile 'quick.zip' -TimeoutSec 90 -MaximumRetryCount 2 -RetryIntervalSec 4
+          if((Get-FileHash quick.zip -Algorithm SHA256).Hash -ne $expected){throw 'Unexpected launcher bytes'}
+          if($IsWindows) {
+            Expand-Archive -LiteralPath quick.zip -DestinationPath .
+            $launcher='PYC-All-Windows'
+          }else{
+            & /usr/bin/ditto -x -k quick.zip .
+            $launcher='PYC-All-Mac'
+          }
+          Copy-Item -LiteralPath kit.zip -Destination "$launcher/PYC-Agency-Kit.zip"
+          New-Item -ItemType Directory 'Sample site' | Out-Null
+          $target=Join-Path $env:RUNNER_TEMP 'Sample site'
+          Set-Location $launcher
+          node Support/launch.cjs --all --project $target --dry-run
+          if($LASTEXITCODE -or (Get-ChildItem -Force $target)) {throw 'Dry run failed or wrote files'}
+      - name: Full one-click desktop setup with a temporary project
         run: |
           $ErrorActionPreference='Stop'
-          Set-Location -LiteralPath (Join-Path $env:RUNNER_TEMP 'PYC-Agency-Kit')
-          $target=Join-Path $env:RUNNER_TEMP 'Sample site'
-          New-Item -ItemType Directory $target | Out-Null
-          if($IsWindows) {
-            # Simulate declining the unsigned VoiceStudio wizard after hash validation.
-            # No client files, hosted services, models, API keys or account setup.
-            $guard=Join-Path $env:RUNNER_TEMP 'decline-wizard.cjs'
-            @'
-          const child=require('node:child_process'),spawn=child.spawnSync;
-          child.spawnSync=function(exe,args,opt){
-            if(opt?.env?.PYC_VOICE_SETUP && /powershell\.exe$/i.test(exe)){
-              console.log('Manual Windows approval left pending on CI');
-              return {status:1,stdout:'',stderr:''};
-            }
-            return spawn.call(this,exe,args,opt);
-          };
-          require('node:module').syncBuiltinESMExports();
-          '@ | Set-Content -LiteralPath $guard -Encoding utf8
-            $env:NODE_OPTIONS='--require="'+$guard.Replace('\','/')+'"'
-            node install-project.mjs --all --project $target
+          Set-Location -LiteralPath $env:RUNNER_TEMP
+          $env:PYC_INSTALL_PROJECT=Join-Path $env:RUNNER_TEMP 'Sample site'
+          # Use the unmodified top level launcher, including its default action.
+          if($IsWindows){
+            & '.\PYC-All-Windows\Install-Windows.cmd'
           }else{
-            & './Install-Mac.command' --all --project $target
+            & './PYC-All-Mac/Install-Mac.command'
           }
           $code=$LASTEXITCODE
           Write-Host "Actual exit code $code"
-          if ($code -ne 0) {throw "Installer reported issues. Check per-entry results."}
+          if($code -ne 0){throw "Installer reported issues. Check per-entry results."}
       - name: Verify both reports and summarize unmet requirements
         if: always()
         run: |
