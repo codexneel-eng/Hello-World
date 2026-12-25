@@ -1,0 +1,87 @@
+name: PYC desktop setup v27
+on:
+  push:
+    branches: [pyc-setup-v27-native-test]
+    paths: [.github/workflows/pyc-setup-v27-native.yml]
+permissions: {}
+env:
+  KIT_SHA256: '82299a495079a9b1670e7bb5d13edd20be9fe19c6d0e9c4fb49d2138b22c51fd'
+  KIT_URL: 'https://api.github.com/repos/codexneel-eng/Hello-World/git/blobs/d0b8ed4011316530282afa5d0c7b47a840312e1d'
+  PYC_NO_PAUSE: '1'
+  HOMEBREW_NO_AUTO_UPDATE: '1'
+  HOMEBREW_NO_ANALYTICS: '1'
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-latest, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 70
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Verify published release bytes and extract
+        run: |
+          $ErrorActionPreference='Stop'
+          Set-Location -LiteralPath $env:RUNNER_TEMP
+          Invoke-WebRequest -Uri $env:KIT_URL -Headers @{ Accept='application/vnd.github.raw+json' } -OutFile 'kit.zip' -TimeoutSec 120 -MaximumRetryCount 2 -RetryIntervalSec 4
+          $actual=(Get-FileHash -LiteralPath kit.zip -Algorithm SHA256).Hash
+          if($actual -ne $env:KIT_SHA256){throw "Unexpected ZIP hash $actual"}
+          Write-Host "Verified $actual"
+          if($IsWindows){Expand-Archive -LiteralPath kit.zip -DestinationPath .}
+          else { & /usr/bin/ditto -x -k kit.zip .; if ($LASTEXITCODE){throw 'ZIP failed'} }
+          node -p "process.version+' '+process.platform+' '+process.arch"
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name,Used,Free
+      - name: Exercise desktop scripts, reinstall, rollback, restore and uninstall
+        run: |
+          Set-Location -LiteralPath (Join-Path $env:RUNNER_TEMP 'PYC-Agency-Kit')
+          if ($IsWindows) { & '.\Actions\Windows\Self-test.cmd' } else { & './Install-Mac.command' --self-test }
+          if($LASTEXITCODE){throw 'Self-test failed'}
+          if ($IsWindows) { & '.\Actions\Windows\Plan-150.cmd' } else { & './Actions/Mac/Plan-150.command' }
+          if($LASTEXITCODE){throw 'Plan failed'}
+      - name: Run all project tools and all 150 repository entries
+        if: ${{ !cancelled() }}
+        run: |
+          $ErrorActionPreference='Stop'
+          Set-Location -LiteralPath (Join-Path $env:RUNNER_TEMP 'PYC-Agency-Kit')
+          $target=Join-Path $env:RUNNER_TEMP 'Sample site'
+          New-Item -ItemType Directory $target | Out-Null
+          if($IsWindows) {
+            # Simulate declining the unsigned VoiceStudio wizard after hash validation.
+            # No client files, hosted services, models, API keys or account setup.
+            $guard=Join-Path $env:RUNNER_TEMP 'decline-wizard.cjs'
+            @'
+          const child=require('node:child_process'),spawn=child.spawnSync;
+          child.spawnSync=function(exe,args,opt){
+            if(opt?.env?.PYC_VOICE_SETUP && /powershell\.exe$/i.test(exe)){
+              console.log('Manual Windows approval left pending on CI');
+              return {status:1,stdout:'',stderr:''};
+            }
+            return spawn.call(this,exe,args,opt);
+          };
+          require('node:module').syncBuiltinESMExports();
+          '@ | Set-Content -LiteralPath $guard -Encoding utf8
+            $env:NODE_OPTIONS='--require="'+$guard+'"'
+            node install-project.mjs --all --project $target
+          }else{
+            & './Install-Mac.command' --all --project $target
+          }
+          $code=$LASTEXITCODE
+          Write-Host "Actual exit code $code"
+          if ($code -ne 0) {throw "Installer reported issues. Check per-entry results."}
+      - name: Verify both reports and summarize unmet requirements
+        if: always()
+        run: |
+          Set-Location -LiteralPath $env:RUNNER_TEMP
+          $core=Join-Path $env:RUNNER_TEMP 'Sample site/PYC-Setup/SETUP-REPORT.txt'
+          if(Test-Path -LiteralPath $core){
+            Get-Content $core | Where-Object {$_ -match 'Needs attention|/10 design|/20 developer|/35 agency'}
+          }
+          $path=(node -p "require('path').join(require('os').homedir(),'.pyc-agency','repositories-v27-'+process.platform+'-'+process.arch,'REPORT.json')")
+          $rows=Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json
+          $fail=@($rows | Where-Object {$_.errors.Count -gt 0})
+          Write-Host "Total $($rows.Count)  Needs attention $($fail.Count)"
+          foreach($r in $fail){Write-Host "Item $($r.id) $($r.repo) $($r.errors -join ' | ')"}
+          if($rows.Count -ne 150 -or !(Test-Path $core) -or $fail.Count){throw 'Incomplete installation'}
