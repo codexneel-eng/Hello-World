@@ -11,8 +11,8 @@ on:
   workflow_dispatch:
 permissions: {}
 env:
-  KIT_SHA256: 'f52c787deeb8278d17ae7916d2092363790c3a4313c5ff253b5f84baeab1ca79'
-  KIT_URL: 'https://api.github.com/repos/codexneel-eng/Hello-World/git/blobs/c184f6e744fb32d5dab13ff994a7d0d05dfdbaa5'
+  KIT_SHA256: '397692c8ecd32a2b5ca00c9e150857ffac9f7ba5377862a6b43de8c179bdd02f'
+  KIT_URL: 'https://api.github.com/repos/codexneel-eng/Hello-World/git/blobs/d1841b13004452e564cc61f714a84625b56a7126'
   PYC_NO_PAUSE: '1'
 jobs:
   desktop:
