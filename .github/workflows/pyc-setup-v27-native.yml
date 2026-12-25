@@ -1,4 +1,4 @@
-name: PYC desktop setup v29
+name: PYC desktop setup v29 on macOS 15
 on:
   push:
     branches: [pyc-setup-v27-native-test]
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-26-intel, macos-26]
+        os: [macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 70
     defaults:
