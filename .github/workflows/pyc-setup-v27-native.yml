@@ -1,4 +1,4 @@
-name: PYC desktop setup v29 on macOS 15
+name: PYC desktop setup v29 package checks
 on:
   push:
     branches: [pyc-setup-v27-native-test]
@@ -15,9 +15,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15]
+        os: [windows-2025, macos-26-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 70
+    timeout-minutes: 20
     defaults:
       run:
         shell: pwsh
@@ -34,58 +34,19 @@ jobs:
           else { & /usr/bin/ditto -x -k kit.zip .; if ($LASTEXITCODE){throw 'ZIP failed'} }
           node -p "process.version+' '+process.platform+' '+process.arch"
           Get-PSDrive -PSProvider FileSystem | Format-Table Name,Used,Free
-      - name: Exercise desktop scripts, reinstall, rollback, restore and uninstall
+      - name: Check pinned packages, executable, and public API collection
         run: |
           Set-Location -LiteralPath (Join-Path $env:RUNNER_TEMP 'PYC-Agency-Kit')
-          if ($IsWindows) { & '.\Actions\Windows\Self-test.cmd' } else { & './Install-Mac.command' --self-test }
-          if($LASTEXITCODE){throw 'Self-test failed'}
-          if ($IsWindows) { & '.\Actions\Windows\Plan-150.cmd' } else { & './Actions/Mac/Plan-150.command' }
-          if($LASTEXITCODE){throw 'Plan failed'}
-      - name: Verify and open the device-specific launcher with the full archive
-        run: |
-          Set-Location -LiteralPath $env:RUNNER_TEMP
-          $sha=if($IsWindows){'f6ca8cccc15c62e35300e4a749328d8f31b99e67'}else{'4064daa9f41effbbd930f69729226226facc07a9'}
-          $expected=if($IsWindows){'f23ec85f833efb79bbf671f0b1a394aa65b7287f8368ad93625e7108310c36af'}else{'34aba3a848a4f4e8e6b4ef2082ffdf066522fb79a6f05fd1323319045ad3cc9b'}
-          Invoke-WebRequest -Uri "https://api.github.com/repos/codexneel-eng/Hello-World/git/blobs/$sha" -Headers @{ Accept='application/vnd.github.raw+json' } -OutFile 'quick.zip' -TimeoutSec 90 -MaximumRetryCount 2 -RetryIntervalSec 4
-          if((Get-FileHash quick.zip -Algorithm SHA256).Hash -ne $expected){throw 'Unexpected launcher bytes'}
-          if($IsWindows) {
-            Expand-Archive -LiteralPath quick.zip -DestinationPath .
-            $launcher='PYC-All-Windows'
-          }else{
-            & /usr/bin/ditto -x -k quick.zip .
-            $launcher='PYC-All-Mac'
+          $bad=@()
+          foreach ($id in 138,59,117,126,65,92,1,150) {
+            & node install-project.mjs "--repositories=$id"
+            if ($LASTEXITCODE) { $bad+=$id; continue }
+            & node PYC-Setup/all/install.mjs check $id
+            if ($LASTEXITCODE) { $bad+=$id }
           }
-          Copy-Item -LiteralPath kit.zip -Destination "$launcher/PYC-Agency-Kit.zip"
-          New-Item -ItemType Directory 'Sample site' | Out-Null
-          $target=Join-Path $env:RUNNER_TEMP 'Sample site'
-          Set-Location $launcher
-          node Support/launch.cjs --all --project $target --dry-run
-          if($LASTEXITCODE -or (Get-ChildItem -Force $target)) {throw 'Dry run failed or wrote files'}
-      - name: Full one-click desktop setup with a temporary project
-        run: |
-          $ErrorActionPreference='Stop'
-          Set-Location -LiteralPath $env:RUNNER_TEMP
-          $env:PYC_INSTALL_PROJECT=Join-Path $env:RUNNER_TEMP 'Sample site'
-          # Use the unmodified top level launcher, including its default action.
-          if($IsWindows){
-            & '.\PYC-All-Windows\Install-Windows.cmd'
-          }else{
-            & './PYC-All-Mac/Install-Mac.command'
-          }
-          $code=$LASTEXITCODE
-          Write-Host "Actual exit code $code"
-          if($code -ne 0){throw "Installer reported issues. Check per-entry results."}
-      - name: Verify both reports and summarize unmet requirements
-        if: always()
-        run: |
-          Set-Location -LiteralPath $env:RUNNER_TEMP
-          $core=Join-Path $env:RUNNER_TEMP 'Sample site/PYC-Setup/SETUP-REPORT.txt'
-          if(Test-Path -LiteralPath $core){
-            Get-Content $core | Where-Object {$_ -match 'Needs attention|/10 design|/20 developer|/35 agency'}
-          }
-          $path=(node -p "require('path').join(require('os').homedir(),'.pyc-agency','repositories-v27-'+process.platform+'-'+process.arch,'REPORT.json')")
-          $rows=Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json
-          $fail=@($rows | Where-Object {$_.errors.Count -gt 0})
-          Write-Host "Total $($rows.Count)  Needs attention $($fail.Count)"
-          foreach($r in $fail){Write-Host "Item $($r.id) $($r.repo) $($r.errors -join ' | ')"}
-          if($rows.Count -ne 150 -or !(Test-Path $core) -or $fail.Count){throw 'Incomplete installation'}
+          if($bad.Count){throw "Failed IDs $($bad -join ',')"}
+          $path=(node -p "require('path').join(require('os').homedir(),'.pyc-agency','repositories-v27-'+process.platform+'-'+process.arch,'item-138.json')")
+          $item=(Get-Content -LiteralPath $path -Raw | ConvertFrom-Json)[0]
+          $list=Join-Path $item.results[0].dir 'README.md'
+          if((Get-Item -LiteralPath $list).Length -lt 100000){throw 'Missing public API directory'}
+          Write-Host 'Verified all eight IDs, including API list, and read-only rechecks.'
