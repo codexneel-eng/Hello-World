@@ -1,4 +1,4 @@
-name: Public npm compatibility
+name: Public npm compatibility · SDKs together
 on:
   push:
     branches: [pyc-setup-v27-native-test]
@@ -20,7 +20,7 @@ jobs:
           node -p "process.arch+' on '+process.platform+' with '+process.execPath"
           npm --version
           '{"name":"platform-check","version":"1.0.0","private":true}' | Set-Content package.json -Encoding utf8
-          npm install --save-exact --package-lock-only --legacy-peer-deps --ignore-scripts --no-audit --no-fund '@tooljet/cli@1.0.1' '@budibase/sdk@4.6.0' 'two.js@0.8.26' 'prettier@3.10.3'
+          npm install --save-exact --package-lock-only --legacy-peer-deps --ignore-scripts --no-audit --no-fund '@budibase/sdk@4.6.0' '@calcom/embed-react@1.5.3' '@docuseal/react@1.0.77' '@formbricks/js@5.4.0' '@mattermost/client@11.9.0' '@nextcloud/axios@2.6.0' '@tooljet/cli@1.0.1' 'nocodb-sdk@0.301.3' 'react@19.3.1' 'react-dom@19.3.1' 'twenty-sdk@2.75.0'
           if($LASTEXITCODE){throw 'Could not resolve public packages'}
       - name: Respect the platform bindings declared optional by the parent package
         shell: pwsh
@@ -46,4 +46,5 @@ jobs:
           if($LASTEXITCODE){throw 'Invalid platform binding metadata'}
           npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund --include=optional
           if($LASTEXITCODE){throw 'npm ci failed'}
-          node -e "for(const n of ['@tooljet/cli','@budibase/sdk','two.js','prettier'])console.log(n,require('./node_modules/'+n+'/package.json').version)"
+          node -e "const assert=require('node:assert/strict'),deps=require('./package.json').dependencies;assert.equal(Object.keys(deps).length,11);for(const [name,expected] of Object.entries(deps)){let mod=require('./node_modules/'+name+'/package.json');assert.equal(mod.name,name);assert.equal(mod.version.replace(/^v/,''),expected);console.log(name,mod.version)}"
+          if($LASTEXITCODE){throw 'Version check failed'}
