@@ -1,6 +1,9 @@
 # Use the pinned copy from https://pyc-motion-studies.fullnova128.chatgpt.site/agency/test-platforms.yml
 # For the ZIP template, set KIT_SHA256 to the reviewed ZIP's 64-digit SHA256 before use.
 name: PYC installer checks
+concurrency:
+  group: pyc-kit-desktop-checks
+  cancel-in-progress: true
 on:
   push:
     branches: [pyc-installer-v24-check]
@@ -8,8 +11,8 @@ on:
   workflow_dispatch:
 permissions: {}
 env:
-  KIT_SHA256: '3fd9011733554f00a0c9923cb6009c224875621b8ceaf0b45aa47764078474c3'
-  KIT_URL: 'https://api.github.com/repos/codexneel-eng/Hello-World/git/blobs/f393dd217ee0f320c30d6ce247c6ea1dab1f16e3'
+  KIT_SHA256: 'f52c787deeb8278d17ae7916d2092363790c3a4313c5ff253b5f84baeab1ca79'
+  KIT_URL: 'https://api.github.com/repos/codexneel-eng/Hello-World/git/blobs/c184f6e744fb32d5dab13ff994a7d0d05dfdbaa5'
   PYC_NO_PAUSE: '1'
 jobs:
   desktop:
@@ -44,6 +47,11 @@ jobs:
           $actions = Get-ChildItem -LiteralPath 'Actions\Windows' -Filter '*.cmd'
           if ($actions.Count -ne 23) { throw 'Windows action files missing.' }
           $original = $env:Path
+          $originalTemp = $env:TEMP
+          $originalTmp = $env:TMP
+          $temp = Join-Path $env:RUNNER_TEMP 'Temp & કિટ'
+          New-Item -ItemType Directory -Path $temp | Out-Null
+          $env:TMP = $env:TEMP = $temp
           try {
             # Force the no-Node path, including the official download and cleanup.
             $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
@@ -51,7 +59,7 @@ jobs:
             $test | Write-Host
             if ($LASTEXITCODE -ne 0 -or ($test -join ' ') -notmatch 'uninstall passed.*win32') { throw 'Windows self-test failed.' }
             if (Get-ChildItem -LiteralPath $env:TEMP -Directory | Where-Object Name -Match '^PYC-[0-9a-f]{32}$') { throw 'Temporary Node directory left behind.' }
-          } finally { $env:Path = $original }
+          } finally { $env:Path = $original; $env:TEMP = $originalTemp; $env:TMP = $originalTmp }
           $plan = & "$env:SystemRoot\System32\cmd.exe" /d /c 'Actions\Windows\Plan-developer.cmd'
           $plan | Write-Host
           if ($LASTEXITCODE -ne 0 -or ($plan -join ' ') -notmatch '12 software items and 8 offline collections') { throw 'Windows developer plan failed.' }
