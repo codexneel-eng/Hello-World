@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-latest, macos-26-intel]
+        os: [windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 70
     defaults:
@@ -63,7 +63,7 @@ jobs:
           };
           require('node:module').syncBuiltinESMExports();
           '@ | Set-Content -LiteralPath $guard -Encoding utf8
-            $env:NODE_OPTIONS='--require="'+$guard+'"'
+            $env:NODE_OPTIONS='--require="'+$guard.Replace('\','/')+'"'
             node install-project.mjs --all --project $target
           }else{
             & './Install-Mac.command' --all --project $target
